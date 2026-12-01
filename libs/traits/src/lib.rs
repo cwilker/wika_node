@@ -29,6 +29,18 @@ pub trait OwnershipRegistry<AccountId, Balance> {
 	) -> Result<(), sp_runtime::DispatchError>;
 }
 
+/// Set the runtime clock during benchmark setup.
+#[cfg(feature = "runtime-benchmarks")]
+pub trait BenchmarkClock {
+	fn set_benchmark_time(now: u64);
+}
+
+/// Fixture setup for benchmarks that exercise the real ownership registry.
+#[cfg(feature = "runtime-benchmarks")]
+pub trait BenchmarkOwnershipRegistry<AccountId> {
+	fn set_verified_owner(url: &[u8], owner: AccountId);
+}
+
 /// Economic authorization is separate from publishing proof. Integer basis points only.
 #[derive(
 	codec::Encode,
@@ -68,6 +80,11 @@ pub enum PolicyOutcomeReason {
 	Locked,
 	TermsChanged,
 }
+#[cfg(feature = "runtime-benchmarks")]
+pub trait BenchmarkPageEconomics {
+	fn policy_selection(page: &[u8]) -> PolicySelection;
+}
+
 pub trait PageEconomics<AccountId> {
 	fn validate_claim(
 		page: &[u8],

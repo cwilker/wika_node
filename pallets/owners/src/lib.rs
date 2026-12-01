@@ -27,11 +27,16 @@
 extern crate alloc;
 
 pub use pallet::*;
+
+#[cfg(feature = "runtime-benchmarks")]
+mod benchmarking;
 #[cfg(test)]
 mod claim_tests;
 mod claims;
 pub mod proof;
 mod transfers;
+#[cfg(test)]
+mod tag_tests;
 
 #[cfg(test)]
 mod mock;
@@ -227,6 +232,17 @@ pub mod pallet {
 		InvalidProof,
 		Inconclusive,
 	}
+
+	/// Owner declarations, scoped to one ownership period. IDs are stable protocol values.
+	#[derive(Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen)]
+	pub struct PageTagRecord {
+		pub period: u64,
+		pub revision: u64,
+		pub topics: BoundedVec<u8, ConstU32<3>>,
+		pub content_label: u8,
+	}
+	#[pallet::storage]
+	pub type PageTags<T: Config> = StorageMap<_, Blake2_128Concat, UrlOf<T>, PageTagRecord, OptionQuery>;
 
 	pub type ProofOf = BoundedVec<u8, ConstU32<2048>>;
 	#[derive(
@@ -724,6 +740,7 @@ pub mod pallet {
 			url: UrlOf<T>,
 			block: u32,
 		},
+		PageTagsUpdated { url: UrlOf<T>, owner: T::AccountId, period: u64, revision: u64, topics: BoundedVec<u8, ConstU32<3>>, content_label: u8 },
 	}
 
 	#[pallet::error]
@@ -772,6 +789,9 @@ pub mod pallet {
 		NoVerifierQuorum,
 		AlreadyCommitted,
 		AlreadyRevealed,
+		StalePageTags,
+		InvalidPageTags,
+		PageTagsUnchanged,
 	}
 
 	#[pallet::hooks]
@@ -782,22 +802,7 @@ pub mod pallet {
 			PolicyIntentCursor::<T>::put((slot + 1) % 256);
 			let tallied = Self::aggregate_votes(now);
 			let cleaned = Self::clean_up(now);
-			let db = T::DbWeight::get();
-			db.reads_writes(8, 7)
-				.saturating_add(
-					db.reads_writes(
-						8 + 3 * u64::from(T::MaxVerifiers::get()),
-						4 + u64::from(T::MaxVerifiers::get()),
-					)
-					.saturating_mul(tallied.into()),
-				)
-				.saturating_add(
-					db.reads_writes(
-						2 + 2 * u64::from(T::MaxVerifiers::get()),
-						4 + 2 * u64::from(T::MaxVerifiers::get()),
-					)
-					.saturating_mul(cleaned.into()),
-				)
+			Self::verification_hook_weight(tallied, cleaned)
 		}
 
 		fn on_finalize(now: BlockNumberFor<T>) {
@@ -826,6 +831,31 @@ pub mod pallet {
 
 	#[pallet::call]
 	impl<T: Config> Pallet<T> {
+		/// Replace the active owner's declarations. Topic IDs 1..=6, labels 0..=2.
+		#[pallet::call_index(17)]
+		#[pallet::weight(Weight::from_parts(100_000_000, 20_000).saturating_add(T::DbWeight::get().reads_writes(4, 1)))]
+		pub fn set_page_tags(origin: OriginFor<T>, url: Vec<u8>, expected_period: u64, expected_revision: u64,
+			topics: BoundedVec<u8, ConstU32<3>>, content_label: u8) -> DispatchResult {
+			let owner = ensure_signed(origin)?;
+			let url = Self::page_url(&url)?;
+			ensure!(CurrentPeriod::<T>::get(&url) == Some(expected_period), Error::<T>::StalePageTags);
+			let period = Periods::<T>::get(&url, expected_period).ok_or(Error::<T>::PeriodNotFound)?;
+			ensure!(period.ended_at.is_none() && period.owner == owner && Owners::<T>::get(&url) == Some(owner.clone()), Error::<T>::NotPeriodOwner);
+			ensure!(content_label <= 2 && topics.iter().all(|id| (1..=6).contains(id)), Error::<T>::InvalidPageTags);
+			let mut sorted = topics.into_inner();
+			sorted.sort_unstable();
+			let topics: BoundedVec<u8, ConstU32<3>> = sorted.try_into().map_err(|_| Error::<T>::InvalidPageTags)?;
+			ensure!(!topics.windows(2).any(|pair| pair[0] == pair[1]), Error::<T>::InvalidPageTags);
+			let previous = PageTags::<T>::get(&url).filter(|tags| tags.period == expected_period);
+			ensure!(previous.as_ref().map_or(0, |tags| tags.revision) == expected_revision, Error::<T>::StalePageTags);
+			ensure!(previous.as_ref().map_or(!topics.is_empty() || content_label != 0,
+				|tags| tags.topics != topics || tags.content_label != content_label), Error::<T>::PageTagsUnchanged);
+			let revision = expected_revision.checked_add(1).ok_or(Error::<T>::ArithmeticOverflow)?;
+			PageTags::<T>::insert(&url, PageTagRecord { period: expected_period, revision, topics: topics.clone(), content_label });
+			Self::deposit_event(Event::PageTagsUpdated { url, owner, period: expected_period, revision, topics, content_label });
+			Ok(())
+		}
+
 		/// Register a verifier.
 		#[pallet::call_index(1)]
 		#[pallet::weight(T::DbWeight::get().reads_writes(1 + u64::from(T::MaxVerifiers::get()), 1).saturating_add(Weight::from_parts(10_000_000, 0)))]
@@ -1143,7 +1173,51 @@ pub mod pallet {
 		}
 	}
 
+	#[cfg(feature = "runtime-benchmarks")]
+	impl<T: Config> wika_traits::BenchmarkOwnershipRegistry<T::AccountId> for Pallet<T> {
+		fn set_verified_owner(url: &[u8], owner: T::AccountId) {
+			let url = Self::page_url(url).expect("canonical benchmark page");
+			let now = Self::now_ms();
+			PageTags::<T>::remove(&url);
+			CurrentPeriod::<T>::insert(&url, 1);
+			Owners::<T>::insert(&url, &owner);
+			Periods::<T>::insert(
+				&url,
+				1,
+				OwnershipPeriod::<T> {
+					owner,
+					started_at: now,
+					started_block: frame_system::Pallet::<T>::block_number(),
+					started_event_index: 0,
+					ended_at: None,
+					ended_block: None,
+					ended_event_index: None,
+					balance: Zero::zero(),
+					proof: ProofOf::default(),
+					verified_at: Some(now),
+				},
+			);
+		}
+	}
+
 	impl<T: Config> Pallet<T> {
+		/// Reserve the work done in both hooks, including safe-claim finalization.
+		/// These allowances cover the local FRAME measurements for policy activation,
+		/// replacement settlement and delayed cleanup. Calibrate on reference
+		/// hardware before setting production limits.
+		fn verification_hook_weight(tallied: u32, cleaned: u32) -> Weight {
+			let db = T::DbWeight::get();
+			let verifiers = u64::from(T::MaxVerifiers::get());
+			let per_tally = Weight::from_parts(1_000_000_000, 64 * 1024)
+				.saturating_add(db.reads_writes(32 + 3 * verifiers, 20 + 3 * verifiers));
+			let per_cleanup = Weight::from_parts(500_000_000, 64 * 1024)
+				.saturating_add(db.reads_writes(8 + 3 * verifiers, 8 + 3 * verifiers));
+			Weight::from_parts(1_000_000_000, 16 * 1024)
+				.saturating_add(db.reads_writes(16, 16))
+				.saturating_add(per_tally.saturating_mul(tallied.into()))
+				.saturating_add(per_cleanup.saturating_mul(cleaned.into()))
+		}
+
 		pub(crate) fn queue_check(
 			sender: T::AccountId,
 			url: Vec<u8>,

@@ -371,3 +371,35 @@ fn unsupported_stored_model_fails_instead_of_falling_forward() {
 		assert!(!Urls::<Test>::contains_key(key()));
 	});
 }
+
+#[test]
+fn retirement_preserves_history_and_rejects_old_quotes() {
+	new_test_ext().execute_with(|| {
+		activate();
+		MockOwners::set(URL, AUTHOR);
+		pay(ALICE, 1);
+		let alice_balance = Balances::free_balance(ALICE);
+		let alice_history = crate::Likes::<Test>::get(ALICE, key()).unwrap();
+		let old_quote = RuntimeLikes::economic_terms(&BOB, URL, &[], 1, 0).unwrap();
+
+		assert_ok!(RuntimeLikes::retire_supporter_rewards(RuntimeOrigin::root()));
+		let quote = RuntimeLikes::economic_terms(&BOB, URL, &[], 1, 0).unwrap();
+		assert_eq!(quote.policy.model, 2);
+		assert_eq!(quote.supporter_budget, 0);
+		assert_eq!(quote.owner_amount, RuntimeLikes::fraction(quote.cost, 9000).unwrap());
+		assert!(quote.referral_to_target);
+		assert_eq!(quote.referral_amount, RuntimeLikes::fraction(quote.cost, 900).unwrap());
+		assert_eq!(quote.protocol_amount, quote.cost - quote.owner_amount - quote.referral_amount);
+
+		assert_noop!(
+			RuntimeLikes::like_with_terms(RuntimeOrigin::signed(BOB), key(), 1, 2,
+				sp_io::hashing::blake2_256(&old_quote.encode())),
+			Error::<Test>::TermsChanged
+		);
+		pay(BOB, 1);
+		assert_eq!(Balances::free_balance(ALICE), alice_balance);
+		assert_eq!(crate::Likes::<Test>::get(ALICE, key()).unwrap(), alice_history);
+		assert_eq!(crate::Likes::<Test>::get(BOB, key()).unwrap().2, 0);
+		assert_eq!(Urls::<Test>::get(key()).unwrap().0, 2);
+	});
+}

@@ -5779,6 +5779,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pallet-comments"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "pallet-balances",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-runtime",
+ "wika-traits",
+]
+
+[[package]]
 name = "pallet-grandpa"
 version = "50.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5805,6 +5818,7 @@ dependencies = [
 name = "pallet-likes"
 version = "4.0.0"
 dependencies = [
+ "frame-benchmarking",
  "frame-support",
  "frame-system",
  "log",
@@ -5823,6 +5837,7 @@ dependencies = [
 name = "pallet-owners"
 version = "4.0.0"
 dependencies = [
+ "frame-benchmarking",
  "frame-support",
  "frame-system",
  "log",
@@ -5835,6 +5850,19 @@ dependencies = [
  "sp-core",
  "sp-io",
  "sp-keystore",
+ "sp-runtime",
+ "wika-traits",
+]
+
+[[package]]
+name = "pallet-purchases"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "pallet-balances",
+ "parity-scale-codec",
+ "scale-info",
  "sp-runtime",
  "wika-traits",
 ]
@@ -11410,6 +11438,7 @@ dependencies = [
 name = "wika-runtime"
 version = "4.0.0"
 dependencies = [
+ "frame-benchmarking",
  "frame-executive",
  "frame-metadata-hash-extension",
  "frame-support",
@@ -11420,9 +11449,11 @@ dependencies = [
  "pallet-aura",
  "pallet-authorities",
  "pallet-balances",
+ "pallet-comments",
  "pallet-grandpa",
  "pallet-likes",
  "pallet-owners",
+ "pallet-purchases",
  "pallet-sudo",
  "pallet-timestamp",
  "pallet-transaction-payment",

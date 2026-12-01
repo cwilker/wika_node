@@ -13,6 +13,7 @@ publish = false
 workspace = true
 
 [dependencies]
+frame-benchmarking = { optional = true, workspace = true }
 codec = { features = ["derive"], workspace = true }
 scale-info = { features = ["derive"], workspace = true }
 log = { workspace = true }
@@ -33,6 +34,7 @@ parking_lot = "0.12"
 [features]
 default = ["std"]
 std = [
+	"frame-benchmarking?/std",
 	"codec/std",
 	"frame-support/std",
 	"frame-system/std",
@@ -43,6 +45,14 @@ std = [
 	"sp-runtime/std",
 	"wika-traits/std",
 ]
+runtime-benchmarks = [
+	"frame-benchmarking/runtime-benchmarks",
+	"frame-support/runtime-benchmarks",
+	"frame-system/runtime-benchmarks",
+	"sp-runtime/runtime-benchmarks",
+	"wika-traits/runtime-benchmarks",
+]
+
 try-runtime = [
 	"frame-support/try-runtime",
 	"frame-system/try-runtime",

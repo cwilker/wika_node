@@ -174,6 +174,26 @@ impl<T: Config> Pallet<T> {
 			.try_into()
 			.map_err(|_| Error::<T>::UrlTooLong)?;
 		let active = Self::economics_active();
+		if let Some(cutoff) = SupporterRewardsRetiredAt::<T>::get() {
+			let profile = DefaultProfile::<T>::get().ok_or(Error::<T>::EconomicsNotActive)?;
+			let policy = Policy {
+				model: 2,
+				owner_bps: 9000,
+				supporter_bps: 0,
+				referral_bps: 900,
+				protocol_bps: 100,
+				rounds: 0,
+				..profile
+			};
+			return Ok(PageEconomics {
+				active,
+				policy_hash: Self::policy_hash(page, &policy),
+				policy,
+				locked_at: Some(cutoff),
+				legacy: false,
+			});
+		}
+
 		let legacy =
 			!active || (!PagePolicies::<T>::contains_key(&key) && Urls::<T>::contains_key(&key));
 		let policy = if legacy {
@@ -274,7 +294,7 @@ impl<T: Config> Pallet<T> {
 		let cost = price
 			.checked_mul(u128::from(count))
 			.ok_or(Error::<T>::EconomicOverflow)?;
-		if p.model == 1 {
+		if p.model != 0 {
 			let rules = EconomicRules::<T>::get().ok_or(Error::<T>::EconomicsNotActive)?;
 			ensure!(
 				price >= rules.minimum_price && Self::fraction(price, p.referral_bps)? > 0,
@@ -300,7 +320,7 @@ impl<T: Config> Pallet<T> {
 			(owner, period)
 		};
 		let target_owner = T::OwnershipRegistry::owner_of(target);
-		let referral_to_target = p.model == 1 && (source.is_empty() || source_owner == *payer);
+		let referral_to_target = p.model != 0 && (source.is_empty() || source_owner == *payer);
 		let recipient = if referral_to_target {
 			target_owner.clone()
 		} else if source_owner == *payer {
@@ -311,7 +331,7 @@ impl<T: Config> Pallet<T> {
 		let owner_amount = Self::fraction(cost, p.owner_bps)?;
 		let supporter_budget = Self::fraction(cost, p.supporter_bps)?;
 		let referral_amount = Self::fraction(cost, p.referral_bps)?;
-		let protocol_amount = if p.model == 1 {
+		let protocol_amount = if p.model != 0 {
 			cost - owner_amount - supporter_budget - referral_amount
 		} else {
 			Self::fraction(cost, p.protocol_bps)?
@@ -476,70 +496,82 @@ impl<T: Config> Pallet<T> {
 			}
 			Self::transfer_amount(&sender, &terms.policy.treasury, terms.protocol_amount)?;
 			let pot = Self::pot_id();
-			let existing = Urls::<T>::get(&key);
-			let mut first = existing
-				.as_ref()
-				.map(|s| s.1.clone())
-				.unwrap_or_else(|| pot.clone());
-			let mut remaining = terms.count;
-			let mut allocated = 0u128;
-			for _ in 0..DEFAULT_MAX_LIKES {
-				if remaining == 0 || first == pot {
-					break;
-				}
-				let (before, count, owed, next) =
-					Likes::<T>::get(&first, &key).ok_or(Error::<T>::InvalidQueue)?;
-				ensure!(owed > 0, Error::<T>::InvalidQueue);
-				let units = remaining.min(owed);
-				remaining -= units;
-				let cumulative = terms.count - remaining;
-				let end = Self::proportion(terms.supporter_budget, cumulative, terms.count);
-				let amount = end - allocated;
-				allocated = end;
-				Self::transfer_amount(&sender, &first, amount)?;
-				receipt.supporter_paid += amount;
-				Self::deposit_event(Event::SupporterPaid {
-					page: key.clone(),
-					payer: sender.clone(),
-					recipient: first.clone(),
-					amount,
+			if terms.policy.model == 2 {
+				let (total, first, last) = Urls::<T>::get(&key).unwrap_or_else(|| {
+					UrlCount::<T>::mutate(|n| *n = n.saturating_add(1));
+					(0, pot.clone(), pot.clone())
 				});
-				Likes::<T>::insert(&first, &key, (before, count, owed - units, next.clone()));
-				if owed == units {
-					first = next;
+				let updated = total.checked_add(terms.count.into()).ok_or(Error::<T>::EconomicOverflow)?;
+				// Preserve old queue pointers and balances. New endorsements only record history.
+				Urls::<T>::insert(&key, (updated, first, last));
+				Likes::<T>::insert(&sender, &key, (total, terms.count, 0, pot));
+			} else {
+				let existing = Urls::<T>::get(&key);
+				let mut first = existing
+					.as_ref()
+					.map(|s| s.1.clone())
+					.unwrap_or_else(|| pot.clone());
+				let mut remaining = terms.count;
+				let mut allocated = 0u128;
+				for _ in 0..DEFAULT_MAX_LIKES {
+					if remaining == 0 || first == pot {
+						break;
+					}
+					let (before, count, owed, next) =
+						Likes::<T>::get(&first, &key).ok_or(Error::<T>::InvalidQueue)?;
+					ensure!(owed > 0, Error::<T>::InvalidQueue);
+					let units = remaining.min(owed);
+					remaining -= units;
+					let cumulative = terms.count - remaining;
+					let end = Self::proportion(terms.supporter_budget, cumulative, terms.count);
+					let amount = end - allocated;
+					allocated = end;
+					Self::transfer_amount(&sender, &first, amount)?;
+					receipt.supporter_paid += amount;
+					Self::deposit_event(Event::SupporterPaid {
+						page: key.clone(),
+						payer: sender.clone(),
+						recipient: first.clone(),
+						amount,
+					});
+					Likes::<T>::insert(&first, &key, (before, count, owed - units, next.clone()));
+					if owed == units {
+						first = next;
+					}
+				}
+				ensure!(remaining == 0 || first == pot, Error::<T>::InvalidQueue);
+				receipt.supporter_fallback = terms.supporter_budget - allocated;
+				Self::transfer_amount(&sender, &pot, receipt.supporter_fallback)?;
+				let total = if let Some((total, old_first, last)) = existing {
+					Self::add_to_queue(&sender, &key, old_first, last);
+					total
+						.checked_add(terms.count.into())
+						.ok_or(Error::<T>::EconomicOverflow)?
+				} else {
+					UrlCount::<T>::mutate(|n| *n = n.saturating_add(1));
+					u64::from(terms.count)
+				};
+				let owed = terms
+					.count
+					.checked_mul(terms.policy.rounds.into())
+					.ok_or(Error::<T>::EconomicOverflow)?;
+				Likes::<T>::insert(
+					&sender,
+					&key,
+					(
+						total - u64::from(terms.count),
+						terms.count,
+						owed,
+						pot.clone(),
+					),
+				);
+				if first == pot {
+					Urls::<T>::insert(&key, (total, sender.clone(), pot));
+				} else {
+					Urls::<T>::insert(&key, (total, first, sender.clone()));
 				}
 			}
-			ensure!(remaining == 0 || first == pot, Error::<T>::InvalidQueue);
-			receipt.supporter_fallback = terms.supporter_budget - allocated;
-			Self::transfer_amount(&sender, &pot, receipt.supporter_fallback)?;
-			let total = if let Some((total, old_first, last)) = existing {
-				Self::add_to_queue(&sender, &key, old_first, last);
-				total
-					.checked_add(terms.count.into())
-					.ok_or(Error::<T>::EconomicOverflow)?
-			} else {
-				UrlCount::<T>::mutate(|n| *n = n.saturating_add(1));
-				u64::from(terms.count)
-			};
-			let owed = terms
-				.count
-				.checked_mul(terms.policy.rounds.into())
-				.ok_or(Error::<T>::EconomicOverflow)?;
-			Likes::<T>::insert(
-				&sender,
-				&key,
-				(
-					total - u64::from(terms.count),
-					terms.count,
-					owed,
-					pot.clone(),
-				),
-			);
-			if first == pot {
-				Urls::<T>::insert(&key, (total, sender.clone(), pot));
-			} else {
-				Urls::<T>::insert(&key, (total, first, sender.clone()));
-			}
+
 			Self::deposit_event(Event::Liked {
 				who: sender.clone(),
 				url: key.clone(),

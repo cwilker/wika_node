@@ -10,6 +10,8 @@ members = [
 	"libs/traits",
 	"node",
 	"pallets/authorities",
+	"pallets/comments",
+	"pallets/purchases",
 	"pallets/likes",
 	"pallets/owners",
 	"runtime",
@@ -21,6 +23,8 @@ resolver = "2"
 wika-runtime = { path = "./runtime", default-features = false }
 wika-traits = { path = "./libs/traits", default-features = false }
 pallet-authorities = { path = "./pallets/authorities", default-features = false }
+pallet-purchases = { path = "./pallets/purchases", default-features = false }
+pallet-comments = { path = "./pallets/comments", default-features = false }
 pallet-likes = { path = "./pallets/likes", default-features = false }
 pallet-owners = { path = "./pallets/owners", default-features = false }
 
@@ -33,6 +37,7 @@ log = { version = "0.4.29", default-features = false }
 scale-info = { version = "2.11.6", default-features = false }
 serde_json = { version = "1.0.150", default-features = false }
 
+frame-benchmarking = { version = "50.0.0", default-features = false }
 frame-executive = { version = "49.0.0", default-features = false }
 frame-metadata-hash-extension = { version = "0.17.0", default-features = false }
 frame-support = { version = "49.0.0", default-features = false }

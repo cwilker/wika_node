@@ -203,3 +203,13 @@ The signed format and shared fixture are in `pallets/likes/src/referrals.rs` and
 ## Page payout policies
 
 Owner-configurable policies and economic terms v2 are implemented in runtime 404. Activation is disabled until root supplies explicit release rules and a future boundary through `likes.scheduleEconomics`. Existing pages resolve lazily to a frozen legacy profile; new policies lock on first successful payment. See the [implementation and release guide](../docs/page-economics-implementation.html).
+
+### Purchase pilot (runtime 410)
+
+The separate `pallet-purchases` implements immutable order references, exact
+merchant transfers, bounded expiry buckets, duplicate rejection and atomic
+rollback. It does not change likes, claims, comments or their economic policies.
+Current pilot limits: 100-block maximum order lifetime and 64 receipts per expiry
+bucket. Runtime weights are conservative estimates pending production benchmarks.
+See [commerce toolkit and protocol encoding](../wika_commerce/README.md) and the
+[purchase specification](../docs/purchases-content-access-spec.html).

@@ -22,4 +22,5 @@ serde_json = { workspace = true, features = ["std"] }
 
 [features]
 default = ["std"]
+runtime-benchmarks = []
 std = ["sp-runtime/std", "codec/std", "scale-info/std"]

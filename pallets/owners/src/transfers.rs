@@ -200,6 +200,7 @@ impl<T: Config> Pallet<T> {
 				verified_at: Some(now),
 			},
 		);
+		PageTags::<T>::remove(url);
 		CurrentPeriod::<T>::insert(url, next);
 		Owners::<T>::insert(url, &p.candidate);
 		Self::deposit_event(Event::OwnershipPeriodActivated {

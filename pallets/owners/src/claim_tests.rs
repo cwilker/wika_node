@@ -225,6 +225,7 @@ fn replacement_keeps_all_prior_rewards_and_requires_new_post_window_quorum() {
 		initial_owner();
 		deposit(20);
 		let url: UrlOf<Test> = URL.to_vec().try_into().unwrap();
+		assert_ok!(Owners::set_page_tags(RuntimeOrigin::signed(account("Bob")), URL.to_vec(), 1, 0, vec![1, 3].try_into().unwrap(), 2));
 		pending_candidate();
 		deposit(10);
 		let pending = PendingReplacements::<Test>::get(&url).unwrap();
@@ -256,6 +257,7 @@ fn replacement_keeps_all_prior_rewards_and_requires_new_post_window_quorum() {
 		assert_eq!(CurrentPeriod::<Test>::get(&url), Some(1));
 		finish(true);
 		assert_eq!(CurrentPeriod::<Test>::get(&url), Some(2));
+		assert!(PageTags::<Test>::get(&url).is_none());
 		assert_eq!(Periods::<Test>::get(&url, 1).unwrap().balance, 130);
 		assert_eq!(Periods::<Test>::get(&url, 2).unwrap().balance, 0);
 		deposit(7);

@@ -47,10 +47,86 @@ use super::{
 	RuntimeCall, RuntimeGenesisConfig, SessionKeys, System, TransactionPayment, VERSION,
 };
 
+#[cfg(feature = "runtime-benchmarks")]
+use crate::{Likes, Owners};
+
+#[cfg(feature = "runtime-benchmarks")]
+impl wika_traits::BenchmarkClock for Runtime {
+	fn set_benchmark_time(now: u64) {
+		pallet_timestamp::Now::<Self>::put(now);
+	}
+}
+
+#[cfg(feature = "runtime-benchmarks")]
+frame_benchmarking::define_benchmarks!(
+	[pallet_likes, Likes]
+	[pallet_owners, Owners]
+);
+
+sp_api::decl_runtime_apis! {
+	pub trait AutoLikeApi {
+		/// Upper bound for the exact encoded extrinsic under this runtime version.
+		fn fee_bound(extrinsic: <Block as BlockT>::Extrinsic) -> Option<u128>;
+	}
+}
+
 impl_runtime_apis! {
+	impl self::AutoLikeApi<Block> for Runtime {
+		fn fee_bound(extrinsic: <Block as BlockT>::Extrinsic) -> Option<u128> {
+			use codec::Encode;
+			// The runtime uses ConstFeeMultiplier<FeeMultiplier>. Reject any
+			// unexpected storage value so the quoted fee is stable across blocks.
+			if TransactionPayment::next_fee_multiplier() != super::configs::FeeMultiplier::get() {
+				return None;
+			}
+			let length = extrinsic.encoded_size().try_into().ok()?;
+			Some(TransactionPayment::query_info(extrinsic, length).partial_fee)
+		}
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	impl frame_benchmarking::Benchmark<Block> for Runtime {
+		fn benchmark_metadata(extra: bool) -> (
+			Vec<frame_benchmarking::BenchmarkList>,
+			Vec<frame_support::traits::StorageInfo>,
+		) {
+			use frame_benchmarking::BenchmarkList;
+			use frame_support::traits::StorageInfoTrait;
+
+			let mut list = Vec::<BenchmarkList>::new();
+			list_benchmarks!(list, extra);
+			(list, crate::AllPalletsWithSystem::storage_info())
+		}
+
+		fn dispatch_benchmark(
+			config: frame_benchmarking::BenchmarkConfig,
+		) -> Result<Vec<frame_benchmarking::BenchmarkBatch>, alloc::string::String> {
+			use frame_benchmarking::BenchmarkBatch;
+			use frame_support::traits::WhitelistedStorageKeys;
+
+			let whitelist = crate::AllPalletsWithSystem::whitelisted_storage_keys();
+			let mut batches = Vec::<BenchmarkBatch>::new();
+			let params = (&config, &whitelist);
+			add_benchmarks!(params, batches);
+			Ok(batches)
+		}
+	}
+
 	impl pallet_likes::economics::EconomicsApi<Block, AccountId, crate::BlockNumber> for Runtime {
 		fn page(target:pallet_likes::referrals::Page)->Result<pallet_likes::economics::PageEconomics<AccountId,crate::BlockNumber>,sp_runtime::DispatchError>{crate::Likes::page_economics(&target)}
 		fn quote(payer:AccountId,target:pallet_likes::referrals::Page,source:pallet_likes::referrals::Page,count:u32,authorization_id:u64)->Result<pallet_likes::economics::EconomicTerms<AccountId>,sp_runtime::DispatchError>{crate::Likes::economic_terms(&payer,&target,&source,count,authorization_id)}
+	}
+
+	impl pallet_likes::personal::PersonalReferralApi<Block, AccountId> for Runtime {
+		fn quote(
+			payer: AccountId,
+			share: pallet_likes::personal::ShareAuthorization<AccountId>,
+			signature: [u8; 64],
+			count: u32,
+			quote_expiry: u64,
+		) -> Result<(pallet_likes::economics::EconomicTerms<AccountId>, [u8; 32]), sp_runtime::DispatchError> {
+			crate::Likes::personal_quote(&payer, &share, signature, count, quote_expiry)
+		}
 	}
 
 	impl pallet_likes::referrals::ReferralApi<Block, AccountId> for Runtime {

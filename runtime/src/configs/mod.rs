@@ -274,3 +274,14 @@ where
 		)
 	}
 }
+
+impl pallet_comments::Config for Runtime {
+	type MaxPageLength = MaxLengthURL;
+	type Currency = Balances;
+}
+
+impl pallet_purchases::Config for Runtime {
+ type Currency = Balances;
+ type MaxOrderLifetime = frame_support::traits::ConstU32<100>;
+ type MaxPurchasesPerExpiry = frame_support::traits::ConstU32<64>;
+}

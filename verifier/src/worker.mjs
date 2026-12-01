@@ -131,29 +131,36 @@ export async function startVerifier({
           }, 120_000);
           controller.signal.addEventListener("abort", abort, { once: true });
           Promise.resolve()
-            .then(() => call.signAndSend(pair, { nonce: -1 }, ({ status, dispatchError }) => {
-              if (dispatchError) log("Verifier transaction rejected");
-              if (status.isInvalid || status.isDropped || status.isUsurped)
-                finish(new Error("Verifier transaction not accepted"));
-              else if (
-                status.isReady ||
-                status.isBroadcast ||
-                status.isInBlock ||
-                status.isFinalized
-              )
-                finish();
-              if (
-                dispatchError ||
-                status.isInBlock ||
-                status.isFinalized ||
-                status.isInvalid ||
-                status.isDropped ||
-                status.isUsurped
-              )
-                queueMicrotask(stop);
-            }))
+            .then(async () => {
+              // polkadot-js resolves nonce -1 through the runtime nonce API when
+              // available, which excludes votes still in the transaction pool.
+              const nonce = await api.rpc.system.accountNextIndex(pair.address);
+              if (settled) return null;
+              return call.signAndSend(pair, { nonce }, ({ status, dispatchError }) => {
+                if (dispatchError) log("Verifier transaction rejected");
+                if (status.isInvalid || status.isDropped || status.isUsurped)
+                  finish(new Error("Verifier transaction not accepted"));
+                else if (
+                  status.isReady ||
+                  status.isBroadcast ||
+                  status.isInBlock ||
+                  status.isFinalized
+                )
+                  finish();
+                if (
+                  dispatchError ||
+                  status.isInBlock ||
+                  status.isFinalized ||
+                  status.isInvalid ||
+                  status.isDropped ||
+                  status.isUsurped
+                )
+                  queueMicrotask(stop);
+              });
+            })
             .then(
               (unsub) => {
+                if (!unsub) return;
                 unsubscribe = unsub;
                 if (stopped || stopRequested) stop();
                 else watchers.add(stop);

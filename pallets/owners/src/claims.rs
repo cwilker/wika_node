@@ -302,6 +302,7 @@ impl<T: Config> Pallet<T> {
 						verified_at: Some(now),
 					},
 				);
+				PageTags::<T>::remove(url);
 				CurrentPeriod::<T>::insert(url, 1);
 				Owners::<T>::insert(url, &owner);
 				UrlCount::<T>::mutate(|n| *n = n.saturating_add(1));

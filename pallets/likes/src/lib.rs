@@ -17,8 +17,12 @@
 extern crate alloc;
 
 pub use pallet::*;
+
+#[cfg(feature = "runtime-benchmarks")]
+mod benchmarking;
 pub mod economics;
 pub mod referrals;
+pub mod personal;
 pub use referrals::{ReferralPayload, ReferralTerms};
 
 #[cfg(test)]
@@ -192,6 +196,9 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type EconomicsActive<T> = StorageValue<_, bool, ValueQuery>;
 	#[pallet::storage]
+	pub type SupporterRewardsRetiredAt<T: Config> = StorageValue<_, BlockNumberFor<T>, OptionQuery>;
+
+	#[pallet::storage]
 	pub type PagePolicies<T: Config> = StorageMap<
 		_,
 		Blake2_128Concat,
@@ -309,6 +316,15 @@ pub mod pallet {
 			url: UrlOf<T>,
 			num_likes: u32,
 		},
+		PersonalReferralPaid {
+			payer: T::AccountId,
+			target: crate::referrals::Page,
+			sharer: T::AccountId,
+			amount: u128,
+			share_digest: [u8; 32],
+		},
+		SupporterRewardsRetired { cutoff: BlockNumberFor<T> },
+
 	}
 
 	#[pallet::error]
@@ -534,6 +550,30 @@ pub mod pallet {
 			Ok(())
 		}
 
+		#[pallet::call_index(8)]
+		#[pallet::weight(Pallet::<T>::like_weight(*count).saturating_add(Weight::from_parts(500_000_000, 48_000)).saturating_add(T::DbWeight::get().reads_writes(80, 70)))]
+		#[frame_support::transactional]
+		pub fn like_with_personal_referral(
+			origin: OriginFor<T>,
+			share: crate::personal::ShareAuthorization<T::AccountId>,
+			signature: [u8; 64],
+			count: u32,
+			quote_expiry: u64,
+			terms_hash: [u8; 32],
+		) -> DispatchResult {
+			let payer = ensure_signed(origin)?;
+			let (terms, expected) = Self::personal_quote(&payer, &share, signature, count, quote_expiry)?;
+			ensure!(terms_hash == expected, Error::<T>::TermsChanged);
+			Self::execute_economic(payer.clone(), &terms, terms_hash)?;
+			let share_digest = sp_io::hashing::blake2_256(&(&share, signature).encode());
+			Self::deposit_event(Event::PersonalReferralPaid {
+				payer, target: share.target, sharer: share.sharer.clone(),
+				amount: terms.referral_amount,
+				share_digest,
+			});
+			Ok(())
+		}
+
 		/// Reviewed, terms-bound direct payment; normal extrinsic nonce/era handles replay.
 		#[pallet::call_index(4)]
 		#[pallet::weight(Pallet::<T>::like_weight(*count).saturating_add(Weight::from_parts(300_000_000,48000)))]
@@ -634,6 +674,7 @@ pub mod pallet {
 		) -> DispatchResult {
 			ensure_root(origin)?;
 			ensure!(Self::economics_active(), Error::<T>::EconomicsNotActive);
+			ensure!(!SupporterRewardsRetiredAt::<T>::exists(), Error::<T>::PolicyLocked);
 			let rules = EconomicRules::<T>::get().ok_or(Error::<T>::EconomicsNotActive)?;
 			Self::validate_split(&rules, owner_bps, supporter_bps, referral_bps)?;
 			let mut profile = DefaultProfile::<T>::get().ok_or(Error::<T>::EconomicsNotActive)?;
@@ -648,6 +689,20 @@ pub mod pallet {
 			Self::deposit_event(Event::DefaultPublished { profile });
 			Ok(())
 		}
+
+		/// Forward-only payout cutoff. Existing balances and endorsement history are retained.
+		#[pallet::call_index(9)]
+		#[pallet::weight(Weight::from_parts(100_000_000, 12000).saturating_add(T::DbWeight::get().reads_writes(2, 1)))]
+		pub fn retire_supporter_rewards(origin: OriginFor<T>) -> DispatchResult {
+			ensure_root(origin)?;
+			ensure!(Self::economics_active(), Error::<T>::EconomicsNotActive);
+			ensure!(!SupporterRewardsRetiredAt::<T>::exists(), Error::<T>::InvalidPolicy);
+			let cutoff = frame_system::Pallet::<T>::block_number();
+			SupporterRewardsRetiredAt::<T>::put(cutoff);
+			Self::deposit_event(Event::SupporterRewardsRetired { cutoff });
+			Ok(())
+		}
+
 	}
 
 	impl<T: Config> Pallet<T> {

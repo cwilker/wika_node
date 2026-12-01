@@ -19,7 +19,7 @@ async function until(predicate, message) {
 
 // Real ballot encoding/signing and durable files, with a controlled chain API.
 // Callbacks deliberately race the returned unsubscribe promise as the real API can.
-async function fixture(t, { count = 1, submit } = {}) {
+async function fixture(t, { count = 1, submit, lookupNonce } = {}) {
   await cryptoWaitReady();
   const directory = await mkdtemp(join(tmpdir(), 'wika-submission-test-'));
   const pair = new Keyring({ type: 'sr25519' }).addFromUri('//Alice');
@@ -36,15 +36,21 @@ async function fixture(t, { count = 1, submit } = {}) {
     toU8a: () => registry.createType('(u8,Bytes,u64,u8)', [0, [1], 999999999, 0]).toU8a(),
   };
   let height = 2, onHead, calls = 0, releases = 0, active = 0, peak = 0;
-  const commits = new Map(), logs = [];
+  let poolNonce = 12;
+  const commits = new Map(), logs = [], nonces = [];
   const header = () => ({ number: integer(height), hash: `0xblock${height}` });
   const api = {
     registry, genesisHash: registry.createType('H256', '0x' + '01'.repeat(32)),
     query: { owners: {
       claimChecks() {}, verifiers: async () => some([null, { isTrue: true }]),
     } },
+    // The runtime API exposes only the included nonce. The pool RPC advances on acceptance.
+    call: { accountNonceApi: { accountNonce: async () => integer(12) } },
     rpc: {
-      system: { chainType: async () => ({ isDevelopment: true }) },
+      system: {
+        chainType: async () => ({ isDevelopment: true }),
+        accountNextIndex: lookupNonce ?? (async () => integer(poolNonce)),
+      },
       chain: { subscribeNewHeads: async callback => { onHead = callback; return () => {}; }, getHeader: async () => header() },
     },
     at: async () => ({ query: {
@@ -59,11 +65,13 @@ async function fixture(t, { count = 1, submit } = {}) {
     } }),
     tx: { owners: { commitVerification: (page, hash) => ({
       signAndSend: (_pair, options, callback) => {
-        assert.equal(options.nonce, -1);
+        const nonce = options.nonce === -1 ? 12 : options.nonce.toNumber();
+        assert.equal(nonce, poolNonce, 'sign with the first nonce available in the pool');
+        nonces.push(nonce);
         calls++; active++; peak = Math.max(peak, active);
         let released = false;
         const unsubscribe = () => { assert.equal(released, false, 'unsubscribe is called only once'); released = true; releases++; active--; };
-        const accepted = () => commits.set(page, hash);
+        const accepted = () => { commits.set(page, hash); poolNonce++; };
         return submit({ callback, unsubscribe, accepted });
       },
     }) } },
@@ -72,12 +80,38 @@ async function fixture(t, { count = 1, submit } = {}) {
   t.after(async () => { await worker?.stop(); await rm(directory, { recursive: true, force: true }); });
   worker = await startVerifier({ api, pair, stateFile: join(directory, 'state.json'), fixtures, log: message => logs.push(message) });
   return {
-    worker, logs,
+    worker, logs, nonces,
     get calls() { return calls; }, get releases() { return releases; },
     get active() { return active; }, get peak() { return peak; },
     nextHead() { height++; onHead(header()); },
   };
 }
+
+test('votes accepted in the same block reserve distinct nonces before inclusion', async t => {
+  const f = await fixture(t, { count: 4, submit: ({ callback, unsubscribe, accepted }) => {
+    accepted();
+    callback({ status: { isReady: true } });
+    return Promise.resolve(unsubscribe);
+  } });
+  await until(() => f.calls === 4 || f.logs.length > 0, 'all four votes should reach the pool on one head');
+  assert.deepEqual(f.logs, []);
+  assert.deepEqual(f.nonces, [12, 13, 14, 15]);
+  assert.equal(f.active, 4, 'none of the votes has been included');
+});
+
+test('a late nonce lookup cannot submit after the deadline', async t => {
+  let resolveNonce;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await fixture(t, {
+    lookupNonce: () => new Promise(resolve => { resolveNonce = resolve; }),
+    submit: () => assert.fail('a timed-out vote must never be submitted'),
+  });
+  await until(() => resolveNonce, 'nonce lookup starts');
+  t.mock.timers.tick(20_001);
+  await until(() => f.logs.some(message => message.includes('submission deadline')), 'deadline is reported');
+  resolveNonce({ toNumber: () => 12 }); await immediate();
+  assert.equal(f.calls, 0);
+});
 
 test('a full 256-request queue releases subscriptions when terminal status arrives before unsubscribe', async t => {
   const f = await fixture(t, { count: 256, submit: ({ callback, unsubscribe, accepted }) => {
