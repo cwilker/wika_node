@@ -5792,6 +5792,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pallet-follows"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-runtime",
+]
+
+[[package]]
 name = "pallet-grandpa"
 version = "50.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5852,6 +5863,17 @@ dependencies = [
  "sp-keystore",
  "sp-runtime",
  "wika-traits",
+]
+
+[[package]]
+name = "pallet-profiles"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-runtime",
 ]
 
 [[package]]
@@ -11450,9 +11472,11 @@ dependencies = [
  "pallet-authorities",
  "pallet-balances",
  "pallet-comments",
+ "pallet-follows",
  "pallet-grandpa",
  "pallet-likes",
  "pallet-owners",
+ "pallet-profiles",
  "pallet-purchases",
  "pallet-sudo",
  "pallet-timestamp",

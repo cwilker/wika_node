@@ -68,7 +68,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	//   runtime in substitute for the on-chain Wasm runtime unless all of `spec_name`,
 	//   `spec_version`, and `authoring_version` are the same between Wasm and native.
 	// 2.x was the 2021 runtime on substrate monthly-2021-08.
-	spec_version: 410,
+	spec_version: 413,
 	impl_version: 1,
 	apis: apis::RUNTIME_API_VERSIONS,
 	transaction_version: 1,
@@ -220,6 +220,12 @@ mod runtime {
 
 	#[runtime::pallet_index(10)]
 	pub type Comments = pallet_comments;
+
+	#[runtime::pallet_index(13)]
+	pub type Profiles = pallet_profiles;
+
+	#[runtime::pallet_index(14)]
+	pub type Follows = pallet_follows;
 
 	#[runtime::pallet_index(11)]
 	pub type Purchases = pallet_purchases;

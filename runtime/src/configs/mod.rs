@@ -281,7 +281,13 @@ impl pallet_comments::Config for Runtime {
 }
 
 impl pallet_purchases::Config for Runtime {
+ type Time = crate::Timestamp;
+ type MinBillingInterval = frame_support::traits::ConstU32<60>;
+ type MaxMandates = frame_support::traits::ConstU32<64>;
  type Currency = Balances;
  type MaxOrderLifetime = frame_support::traits::ConstU32<100>;
  type MaxPurchasesPerExpiry = frame_support::traits::ConstU32<64>;
 }
+
+impl pallet_profiles::Config for Runtime {}
+impl pallet_follows::Config for Runtime {}
