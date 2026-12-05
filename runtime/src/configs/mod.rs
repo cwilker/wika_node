@@ -291,3 +291,6 @@ impl pallet_purchases::Config for Runtime {
 
 impl pallet_profiles::Config for Runtime {}
 impl pallet_follows::Config for Runtime {}
+
+parameter_types! { pub const CommunityDeposit: Balance = 10 * crate::UNIT; }
+impl pallet_communities::Config for Runtime { type Currency = Balances; type RegistrationDeposit = CommunityDeposit; }

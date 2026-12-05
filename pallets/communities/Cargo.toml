@@ -1,0 +1,21 @@
+[package]
+name = "pallet-communities"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+publish = false
+[dependencies]
+codec = { workspace = true, features = ["derive"] }
+scale-info = { workspace = true, features = ["derive"] }
+frame-support.workspace = true
+frame-system.workspace = true
+[dev-dependencies]
+pallet-balances = { workspace = true, features = ["std"] }
+sp-runtime = { workspace = true, features = ["std"] }
+[features]
+default = ["std"]
+std = ["codec/std", "scale-info/std", "frame-support/std", "frame-system/std"]
+try-runtime = ["frame-support/try-runtime", "frame-system/try-runtime"]
+
+[lints]
+workspace = true

@@ -62,6 +62,7 @@ pallet-authorities = { workspace = true }
 pallet-likes = { workspace = true }
 pallet-owners = { workspace = true }
 pallet-purchases = { workspace = true }
+pallet-communities = { workspace = true }
 pallet-follows = { workspace = true }
 pallet-profiles = { workspace = true }
 pallet-comments = { workspace = true }
@@ -91,6 +92,7 @@ std = [
 	"pallet-comments/std",
 	"pallet-profiles/std",
 	"pallet-follows/std",
+	"pallet-communities/std",
 	"pallet-purchases/std",
 	"pallet-sudo/std",
 	"pallet-timestamp/std",
@@ -140,6 +142,7 @@ try-runtime = [
 	"pallet-comments/try-runtime",
 	"pallet-profiles/try-runtime",
 	"pallet-follows/try-runtime",
+	"pallet-communities/try-runtime",
 	"pallet-purchases/try-runtime",
 	"pallet-sudo/try-runtime",
 	"pallet-timestamp/try-runtime",

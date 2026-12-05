@@ -24,6 +24,7 @@ wika-runtime = { path = "./runtime", default-features = false }
 wika-traits = { path = "./libs/traits", default-features = false }
 pallet-authorities = { path = "./pallets/authorities", default-features = false }
 pallet-purchases = { path = "./pallets/purchases", default-features = false }
+pallet-communities = { path = "./pallets/communities", default-features = false }
 pallet-follows = { path = "./pallets/follows", default-features = false }
 pallet-profiles = { path = "./pallets/profiles", default-features = false }
 pallet-comments = { path = "./pallets/comments", default-features = false }

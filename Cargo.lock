@@ -5792,6 +5792,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pallet-communities"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "pallet-balances",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-runtime",
+]
+
+[[package]]
 name = "pallet-follows"
 version = "0.1.0"
 dependencies = [
@@ -11472,6 +11484,7 @@ dependencies = [
  "pallet-authorities",
  "pallet-balances",
  "pallet-comments",
+ "pallet-communities",
  "pallet-follows",
  "pallet-grandpa",
  "pallet-likes",
